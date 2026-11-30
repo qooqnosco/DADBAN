@@ -1,0 +1,6 @@
+{
+  "name": "سامانه امید (Omid CRM)",
+  "description": "سامانه داخلی مدیریت ارتباط با مشتریان و فرایندهای شرکت مالی با تمرکز بر وام، تسهیلات، اعتباردهی، پیگیری پرونده‌ها، اسناد و خدمات",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
