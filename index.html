@@ -2,45 +2,13 @@
 <html lang="fa" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-    <meta name="theme-color" content="#101d32" />
-    <title>سامانه امید | مدیریت تسهیلات</title>
-    <meta name="description" content="سامانه داخلی مدیریت ارتباط با مشتریان و فرایندهای شرکت مالی با تمرکز بر وام، تسهیلات، اعتباردهی، پیگیری پرونده‌ها، اسناد و خدمات" />
-    <meta property="og:title" content="سامانه امید | مدیریت تسهیلات" />
-    <meta property="og:description" content="سامانه داخلی مدیریت ارتباط با مشتریان و فرایندهای شرکت مالی با تمرکز بر وام، تسهیلات، اعتباردهی، پیگیری پرونده‌ها، اسناد و خدمات" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>سامانه کارشناسی هوشمند</title>
+    <meta name="description" content="سامانه کارشناسی هوشمند — مدیریت پرونده‌های قضایی، گزارش‌های تحلیلی، امور مالی و پنل پیامک" />
+    <meta property="og:title" content="سامانه کارشناسی هوشمند" />
+    <meta property="og:description" content="سامانه کارشناسی هوشمند — مدیریت پرونده‌های قضایی، گزارش‌های تحلیلی، امور مالی و پنل پیامک" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <script>
-      (function () {
-        try {
-          var presetId = localStorage.getItem("omid_tailadmin_theme_preset") || "";
-          if (!presetId) {
-            var legacy = localStorage.getItem("omid_tailadmin_theme");
-            presetId = legacy === "dark" ? "midnight-executive" : "azure-professional";
-          }
-          var palettes = {
-            "azure-professional": { bg: "#F1F5FB", card: "#FFFFFF", side: "#FFFFFF", pri: "#2563EB", dark: false, darkSide: false },
-            "midnight-executive": { bg: "#0B1120", card: "#131D33", side: "#0F172A", pri: "#3B82F6", dark: true, darkSide: true },
-            "ocean-breeze": { bg: "#ECFEFF", card: "#FFFFFF", side: "#083344", pri: "#0891B2", dark: false, darkSide: true },
-            "emerald-forest": { bg: "#ECFDF5", card: "#FFFFFF", side: "#064E3B", pri: "#059669", dark: false, darkSide: true },
-            "lavender-studio": { bg: "#F5F3FF", card: "#FFFFFF", side: "#2E1065", pri: "#7C3AED", dark: false, darkSide: true },
-            "warm-sand": { bg: "#FAF5EE", card: "#FFFDF9", side: "#291D12", pri: "#B45309", dark: false, darkSide: true },
-            "rose-quartz": { bg: "#FFF1F2", card: "#FFFFFF", side: "#4C0519", pri: "#E11D48", dark: false, darkSide: true },
-            "graphite-minimal": { bg: "#111215", card: "#1A1C20", side: "#15171B", pri: "#6366F1", dark: true, darkSide: true },
-            "obsidian-gold": { bg: "#0C0A09", card: "#1C1917", side: "#141210", pri: "#D97706", dark: true, darkSide: true }
-          };
-          var p = palettes[presetId] || palettes["azure-professional"];
-          var root = document.documentElement;
-          root.setAttribute("data-theme", presetId);
-          root.setAttribute("data-sidebar-tone", p.darkSide ? "dark" : "light");
-          if (p.dark) root.classList.add("dark");
-          root.style.setProperty("--ta-whiten", p.bg);
-          root.style.setProperty("--ta-card-bg", p.card);
-          root.style.setProperty("--ta-sidebar-bg", p.side);
-          root.style.setProperty("--ta-primary", p.pri);
-        } catch (e) {}
-      })();
-    </script>
   </head>
   <body>
     <div id="root"></div>
