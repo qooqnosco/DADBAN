@@ -46,6 +46,25 @@ import {
   exportStyledPdfReport,
   printStyledTableReport,
 } from "./excelExportAndPriorityFilter";
+import {
+  INITIAL_EXPERIENCE_KB,
+  INITIAL_LABOR_APPRAISAL_CASES,
+  INITIAL_LEGAL_KNOWLEDGE_BASE,
+  INITIAL_STATUTORY_WAGE_TABLES,
+  type AnonymizedExperienceEntry,
+  type LaborAppraisalCase,
+  type StatutoryWageYearRow,
+  type TemporalLegalEntry,
+  runDeterministicLaborCalculations,
+} from "./laborAppraisalData";
+import {
+  DeterministicCalcEngineView,
+  ExperienceAndArchitectureView,
+  HybridOpinionGeneratorView,
+  LaborCasesModuleView,
+  TemporalLegalKbView,
+  WorkplaceAccidentEngineView,
+} from "./LaborAppraisalModules";
 
 function unwrapCjsDefault(mod: any): any {
   let cur = mod;
@@ -65,7 +84,18 @@ const persian: any = unwrapCjsDefault(persianRaw);
 const DateObject: any = unwrapCjsDefault(DateObjectRaw);
 const persian_fa: any = unwrapCjsDefault(persianFaRaw);
 
-export type NavKey = "dashboard" | "reports" | "judicial" | "finance" | "settings";
+export type NavKey =
+  | "dashboard"
+  | "labor_cases"
+  | "calc_engine"
+  | "accident_engine"
+  | "opinion_generator"
+  | "legal_kb"
+  | "experience_kb"
+  | "reports"
+  | "judicial"
+  | "finance"
+  | "settings";
 
 export type SettingsTabKey = "account" | "themes" | "sms" | "company" | "security";
 
@@ -147,8 +177,8 @@ export interface CompanyBranding {
 
 export const DEFAULT_BRANDING: CompanyBranding = {
   logo: null,
-  name: "سامانه کارشناسی هوشمند",
-  subtitle: "واحد مدیریت کارشناسی، امور حقوقی و مالی",
+  name: "سامانه هوشمند کارشناس رسمی روابط کار و کارگری دادگستری",
+  subtitle: "کارشناسی رسمی روابط کار، تأمین اجتماعی، حق اشعه و حوادث ناشی از کار",
 };
 
 export function getStoredCompanyBranding(): CompanyBranding {
@@ -179,9 +209,15 @@ type ApiError = Error & {
 const apiBase = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 const nav: { key: NavKey; label: string; group: string }[] = [
-  { key: "dashboard", label: "داشبورد", group: "فضای کاری" },
+  { key: "dashboard", label: "داشبورد کارشناسی", group: "فضای کاری" },
+  { key: "labor_cases", label: "پرونده‌ها و مستندات کارگری", group: "کارشناسی روابط کار و حوادث" },
+  { key: "calc_engine", label: "موتور محاسبات (حقوق، اشعه، بیمه)", group: "کارشناسی روابط کار و حوادث" },
+  { key: "accident_engine", label: "تحلیل حوادث ناشی از کار", group: "کارشناسی روابط کار و حوادث" },
+  { key: "opinion_generator", label: "تولید لایحه و نظریه (هوش ترکیبی)", group: "کارشناسی روابط کار و حوادث" },
+  { key: "legal_kb", label: "بانک قوانین، آیین‌نامه‌ها و دیوان", group: "کارشناسی روابط کار و حوادث" },
+  { key: "experience_kb", label: "بانک تجارب و معماری (SRS/TAD)", group: "کارشناسی روابط کار و حوادث" },
   { key: "reports", label: "گزارش‌ها", group: "فضای کاری" },
-  { key: "judicial", label: "قضایی", group: "مدیریت" },
+  { key: "judicial", label: "پرونده‌های قضایی", group: "مدیریت" },
   { key: "finance", label: "امور مالی", group: "مدیریت" },
   { key: "settings", label: "تنظیمات", group: "مدیریت" },
 ];
@@ -641,6 +677,28 @@ export default function App() {
   const [sectionLoading, setSectionLoading] = useState(false);
   const [sectionError, setSectionError] = useState("");
 
+  // 7-Core Labor & Workplace Accident Appraisal System State
+  const [laborCases, setLaborCases] = useState<LaborAppraisalCase[]>(
+    () => INITIAL_LABOR_APPRAISAL_CASES
+  );
+  const [activeLaborCaseId, setActiveLaborCaseId] = useState<string>(
+    () => INITIAL_LABOR_APPRAISAL_CASES[0]?.id || "lcase-101"
+  );
+  const [wageTables, setWageTables] = useState<StatutoryWageYearRow[]>(
+    () => INITIAL_STATUTORY_WAGE_TABLES
+  );
+  const [legalKb, setLegalKb] = useState<TemporalLegalEntry[]>(
+    () => INITIAL_LEGAL_KNOWLEDGE_BASE
+  );
+  const [experienceKb, setExperienceKb] = useState<AnonymizedExperienceEntry[]>(
+    () => INITIAL_EXPERIENCE_KB
+  );
+
+  const activeLaborCase = useMemo(
+    () => laborCases.find((c) => c.id === activeLaborCaseId) || laborCases[0],
+    [laborCases, activeLaborCaseId]
+  );
+
   const [judicialJumpCaseId, setJudicialJumpCaseId] = useState<string | null>(null);
   const [judicialJumpTab, setJudicialJumpTab] = useState<
     "dashboard" | "cases" | "hearings" | "notices" | "documents" | "verdicts" | "restrictions" | null
@@ -673,12 +731,16 @@ export default function App() {
   }, [sidebarCollapsed]);
 
   const [openNavGroups, setOpenNavGroups] = useState<Record<string, boolean>>(() => {
-    const defaults: Record<string, boolean> = { "فضای کاری": true, "مدیریت": true };
+    const defaults: Record<string, boolean> = {
+      "فضای کاری": true,
+      "کارشناسی روابط کار و حوادث": true,
+      "مدیریت": true,
+    };
     try {
       const saved = window.localStorage.getItem("omid_sidebar_open_groups_v1");
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === "object") return { ...defaults, ...parsed };
+        if (parsed && typeof parsed === "object") return { ...defaults, ...parsed, "کارشناسی روابط کار و حوادث": true };
       }
     } catch {
       /* ignore */
@@ -701,6 +763,7 @@ export default function App() {
   const setAllNavGroupsOpen = (shouldOpen: boolean) => {
     const next: Record<string, boolean> = {
       "فضای کاری": shouldOpen,
+      "کارشناسی روابط کار و حوادث": shouldOpen,
       "مدیریت": shouldOpen,
     };
     setOpenNavGroups(next);
@@ -821,6 +884,95 @@ export default function App() {
     }
   };
 
+  const loadLaborBootstrapData = async () => {
+    try {
+      const data = await apiRequest("/api/v1/labor-appraisal/bootstrap/");
+      if (Array.isArray(data?.cases) && data.cases.length > 0) {
+        setLaborCases(data.cases);
+      }
+      if (Array.isArray(data?.wage_tables) && data.wage_tables.length > 0) {
+        setWageTables(data.wage_tables);
+      }
+      if (Array.isArray(data?.legal_kb) && data.legal_kb.length > 0) {
+        setLegalKb(data.legal_kb);
+      }
+      if (Array.isArray(data?.experience_kb) && data.experience_kb.length > 0) {
+        setExperienceKb(data.experience_kb);
+      }
+    } catch {
+      /* fallback to seed data already initialized */
+    }
+  };
+
+  const handleSaveLaborCase = async (updated: LaborAppraisalCase) => {
+    setLaborCases((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    try {
+      const saved = await apiRequest(`/api/v1/labor-appraisal/cases/${updated.id}/`, {
+        method: "PUT",
+        body: JSON.stringify(updated),
+      });
+      if (saved?.id) {
+        setLaborCases((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
+      }
+    } catch {
+      /* local update already applied */
+    }
+  };
+
+  const handleCreateLaborCase = async (draft: Partial<LaborAppraisalCase>) => {
+    try {
+      const created = await apiRequest("/api/v1/labor-appraisal/cases/", {
+        method: "POST",
+        body: JSON.stringify(draft),
+      });
+      if (created?.id) {
+        setLaborCases((prev) => [created, ...prev]);
+        setActiveLaborCaseId(created.id);
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleUpdateWageTableRow = async (row: StatutoryWageYearRow) => {
+    setWageTables((prev) => prev.map((w) => (w.year === row.year ? row : w)));
+    try {
+      const res = await apiRequest(`/api/v1/labor-appraisal/wage-tables/${row.year}/`, {
+        method: "PUT",
+        body: JSON.stringify(row),
+      });
+      if (Array.isArray(res?.wage_tables)) {
+        setWageTables(res.wage_tables);
+      }
+    } catch {
+      /* local update already applied */
+    }
+  };
+
+  const handleAddLegalEntry = async (entry: TemporalLegalEntry) => {
+    setLegalKb((prev) => [entry, ...prev]);
+    try {
+      await apiRequest("/api/v1/labor-appraisal/legal-kb/", {
+        method: "POST",
+        body: JSON.stringify(entry),
+      });
+    } catch {
+      /* local update already applied */
+    }
+  };
+
+  const handleArchiveToExperienceKb = async (entry: AnonymizedExperienceEntry) => {
+    setExperienceKb((prev) => [entry, ...prev]);
+    try {
+      await apiRequest("/api/v1/labor-appraisal/experience-kb/", {
+        method: "POST",
+        body: JSON.stringify(entry),
+      });
+    } catch {
+      /* local update already applied */
+    }
+  };
+
   const loadAllCoreData = async () => {
     setSectionLoading(true);
     setSectionError("");
@@ -833,6 +985,7 @@ export default function App() {
       setReport(repData);
       setJudicialDashboard(judData);
       setFinanceReceipts(recData);
+      void loadLaborBootstrapData();
       setApiState("connected");
     } catch (err) {
       setSectionError((err as Error).message || "دریافت اطلاعات از سرور ناموفق بود.");
@@ -873,7 +1026,13 @@ export default function App() {
   }, [page, authUser?.id]);
 
   const title: Record<NavKey, string> = {
-    dashboard: "داشبورد کارشناسی هوشمند",
+    dashboard: "داشبورد سامانه هوشمند کارشناس رسمی روابط کار و دادگستری",
+    labor_cases: "هسته ۱: پرونده‌ها، مستندات ۶گانه و کشف خودکار مغایرت",
+    calc_engine: "هسته ۳: موتور محاسبات ریاضی مستقل (حقوق، سنوات، اشعه، بیمه)",
+    accident_engine: "هسته ۴: تحلیل تخصصی حوادث ناشی از کار و ماتریس رابطه سببیت",
+    opinion_generator: "هسته ۵ و ۶: تولید خودکار لایحه کارگر و نظریه کارشناسی (هوش ترکیبی)",
+    legal_kb: "هسته ۲: بانک زمان‌مند قوانین کار، ۱۰ آیین‌نامه ایمنی و آرای دیوان",
+    experience_kb: "هسته ۷: بانک تجارب کارشناسی ناشناس‌شده و مستندات معماری (SRS/TAD)",
     reports: "گزارش‌های مدیریتی و عملیاتی",
     judicial: "مدیریت پرونده‌های قضایی",
     finance: "امور مالی و اسناد دریافتی",
@@ -881,7 +1040,20 @@ export default function App() {
   };
 
   const description: Record<NavKey, string> = {
-    dashboard: "نمای کلی پرونده‌های قضایی، جلسات دادگاه، تراکنش‌های مالی و دسترسی سریع به بخش‌های سامانه",
+    dashboard:
+      "مرکز فرماندهی ۷ هسته تخصصی کارشناسی روابط کار، محاسبات مزدی و پرتونگاری، تحلیل حوادث ناشی از کار و تنظیم لوایح کارگری",
+    labor_cases:
+      "تشکیل پرونده کارگر شاکی و کارفرما، طبقه‌بندی ۶گانه اسناد، تفکیک واقعیت مستند از اظهارات طرفین و کشف خودکار مغایرت اسناد",
+    calc_engine:
+      "موتور ریاضی ۱۰۰٪ مستقل از هوش مصنوعی بر اساس جداول مصوب شورای عالی کار (۱۳۹۵ تا ۱۴۰۵)، حق اشعه ۵۰٪، اضافه‌کاری ۱۹۲ ساعته و حق بیمه ماده ۱۴۸",
+    accident_engine:
+      "بازسازی فنی صحنه حادثه، ماتریس ۸گانه عوامل مؤثر، تحلیل ۳سطحی رابطه سببیت و پیشنهاد مستدل سهم تقصیر (مواد ۸۵، ۹۱ و ۹۵ قانون کار)",
+    opinion_generator:
+      "تنظیم خودکار لایحه قوی کارگر و نظریه کارشناسی در ۸ گام استاندارد با هوش داخلی + هوش خارجی مجهز به ناشناس‌سازی هویتی و خروجی Word/Excel/PDF",
+    legal_kb:
+      "پایگاه دانش زمان‌مند قانون کار، قانون حفاظت در برابر اشعه، ۱۰ آیین‌نامه حفاظت فنی و آرای وحدت رویه هیأت عمومی دیوان عدالت اداری",
+    experience_kb:
+      "آرشیو نظریات کارشناسی تأییدشده با حذف خودکار اطلاعات هویتی جهت الگوبرداری + سند نیازمندی‌ها (SRS)، معماری فنی (TAD) و مدل داده SQL",
     reports: "گزارش‌های تحلیلی واحد حقوقی و قضایی و تراز مالی به همراه خروجی اکسل، PDF و چاپ رسمی",
     judicial: "مدیریت یکپارچه دعاوی، جلسات دادگاه، ابلاغیه‌ها، مستندات، احکام و مسدودیت خدمات اشخاص",
     finance: "ثبت و مدیریت تراکنش‌های مالی، صدور رسید چاپی A5 و گزارش‌گیری اسناد مالی",
@@ -1064,7 +1236,7 @@ export default function App() {
         <div className="ta-v2-sidebar-scroll">
           {!sidebarCollapsed &&
             (() => {
-              const navGroupsList = ["فضای کاری", "مدیریت"];
+              const navGroupsList = ["فضای کاری", "کارشناسی روابط کار و حوادث", "مدیریت"];
               const allOpen = navGroupsList.every((g) => Boolean(openNavGroups[g]));
               return (
                 <div className="ta-v2-sidebar-quickbar">
@@ -1099,6 +1271,7 @@ export default function App() {
               );
             })()}
           {[
+            { name: "کارشناسی روابط کار و حوادث", tone: "workspace" },
             { name: "فضای کاری", tone: "workspace" },
             { name: "مدیریت", tone: "management" },
           ].map(({ name: group, tone }) => {
@@ -1202,6 +1375,17 @@ export default function App() {
                                     <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
                                     <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
                                     <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.8" />
+                                  </svg>
+                                )}
+                                {(n.key === "labor_cases" ||
+                                  n.key === "calc_engine" ||
+                                  n.key === "accident_engine" ||
+                                  n.key === "opinion_generator" ||
+                                  n.key === "legal_kb" ||
+                                  n.key === "experience_kb") && (
+                                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
+                                    <path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5Z" fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="1.7" />
+                                    <path d="M7.5 9h9M7.5 12.5h9M7.5 16h5.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
                                   </svg>
                                 )}
                                 {n.key === "reports" && (
@@ -1417,14 +1601,14 @@ export default function App() {
             <div className="heading-actions">
               {page === "dashboard" && (
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                  <button className="btn secondary" onClick={() => setPage("reports")}>
-                    گزارش‌های تحلیلی
+                  <button className="btn secondary" onClick={() => setPage("calc_engine")}>
+                    موتور محاسبات (۱۳۹۵–۱۴۰۵)
                   </button>
-                  <button className="btn secondary" onClick={() => setPage("finance")}>
-                    امور مالی
+                  <button className="btn secondary" onClick={() => setPage("accident_engine")}>
+                    تحلیل حوادث ناشی از کار
                   </button>
-                  <button className="btn primary" onClick={() => setPage("judicial")}>
-                    مدیریت پرونده‌های قضایی <span>←</span>
+                  <button className="btn primary" onClick={() => setPage("opinion_generator")}>
+                    تولید لایحه کارگر / نظریه کارشناسی <span>←</span>
                   </button>
                 </div>
               )}
@@ -1660,66 +1844,132 @@ export default function App() {
                 <section className="card" style={{ padding: 22 }}>
                   <div className="card-head">
                     <div>
-                      <h2>دسترسی سریع به ماژول‌ها</h2>
-                      <p>بخش‌های فعال سامانه کارشناسی هوشمند</p>
+                      <h2>هسته‌های ۷گانه کارشناسی روابط کار و حوادث</h2>
+                      <p>دسترسی مستقیم به موتورهای محاسباتی، تحلیل حادثه و تنظیم لایحه</p>
                     </div>
                   </div>
-                  <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
+                  <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
                     <button
                       type="button"
-                      className="btn secondary"
-                      style={{ justifyContent: "space-between", height: 48 }}
-                      onClick={() => setPage("judicial")}
+                      className="btn primary"
+                      style={{ justifyContent: "space-between", height: 44 }}
+                      onClick={() => setPage("opinion_generator")}
                     >
-                      <span>⚖ مدیریت پرونده‌ها و دعاوی قضایی</span>
+                      <span>هسته ۵ و ۶: تولید خودکار لایحه کارگر و نظریه کارشناسی (هوش ترکیبی)</span>
                       <span>←</span>
                     </button>
                     <button
                       type="button"
                       className="btn secondary"
-                      style={{ justifyContent: "space-between", height: 48 }}
-                      onClick={() => setPage("finance")}
+                      style={{ justifyContent: "space-between", height: 44 }}
+                      onClick={() => setPage("labor_cases")}
                     >
-                      <span>💳 ثبت سند مالی و چاپ رسید A5</span>
+                      <span>
+                        هسته ۱: پرونده‌ها، مستندات ۶گانه و کشف مغایرت ({laborCases.length.toLocaleString("fa-IR")} پرونده)
+                      </span>
                       <span>←</span>
                     </button>
                     <button
                       type="button"
                       className="btn secondary"
-                      style={{ justifyContent: "space-between", height: 48 }}
-                      onClick={() => setPage("reports")}
+                      style={{ justifyContent: "space-between", height: 44 }}
+                      onClick={() => setPage("calc_engine")}
                     >
-                      <span>📊 گزارش‌های مدیریتی و خروجی اکسل / PDF</span>
+                      <span>هسته ۳: موتور محاسبات ریاضی مستقل (حقوق، اشعه ۵۰٪، سنوات، بیمه)</span>
                       <span>←</span>
                     </button>
                     <button
                       type="button"
                       className="btn secondary"
-                      style={{ justifyContent: "space-between", height: 48 }}
-                      onClick={() => {
-                        setSettingsInitialTab("sms");
-                        setPage("settings");
-                      }}
+                      style={{ justifyContent: "space-between", height: 44 }}
+                      onClick={() => setPage("accident_engine")}
                     >
-                      <span>✉ تنظیمات سامانه پیامک (فراز اس‌ام‌اس)</span>
+                      <span>هسته ۴: تحلیل حوادث ناشی از کار و ماتریس ۳سطحی رابطه سببیت</span>
                       <span>←</span>
                     </button>
                     <button
                       type="button"
                       className="btn secondary"
-                      style={{ justifyContent: "space-between", height: 48 }}
-                      onClick={() => {
-                        setSettingsInitialTab("company");
-                        setPage("settings");
-                      }}
+                      style={{ justifyContent: "space-between", height: 44 }}
+                      onClick={() => setPage("legal_kb")}
                     >
-                      <span>🏢 مشخصات شرکت و سربرگ رسمی</span>
+                      <span>
+                        هسته ۲: بانک زمان‌مند قوانین کار، ۱۰ آیین‌نامه ایمنی و آرای دیوان ({legalKb.length.toLocaleString("fa-IR")} مستند)
+                      </span>
+                      <span>←</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      style={{ justifyContent: "space-between", height: 44 }}
+                      onClick={() => setPage("experience_kb")}
+                    >
+                      <span>هسته ۷: بانک تجارب کارشناسی ناشناس‌شده و معماری (SRS/TAD)</span>
                       <span>←</span>
                     </button>
                   </div>
                 </section>
               </div>
             </div>
+          )}
+
+          {/* ================================================================
+              LABOR APPRAISAL 7 CORES VIEWS
+              ================================================================ */}
+          {page === "labor_cases" && (
+            <LaborCasesModuleView
+              cases={laborCases}
+              activeCaseId={activeLaborCaseId}
+              onSelectCaseId={setActiveLaborCaseId}
+              wageTables={wageTables}
+              onSaveCase={handleSaveLaborCase}
+              onCreateCase={handleCreateLaborCase}
+              onJumpToModule={(target) => setPage(target)}
+            />
+          )}
+
+          {page === "calc_engine" && activeLaborCase && (
+            <DeterministicCalcEngineView
+              activeCase={activeLaborCase}
+              wageTables={wageTables}
+              onSaveCase={handleSaveLaborCase}
+              onUpdateWageTableRow={handleUpdateWageTableRow}
+              onJumpToOpinion={() => setPage("opinion_generator")}
+            />
+          )}
+
+          {page === "accident_engine" && activeLaborCase && (
+            <WorkplaceAccidentEngineView
+              activeCase={activeLaborCase}
+              onSaveCase={handleSaveLaborCase}
+              onJumpToOpinion={() => setPage("opinion_generator")}
+            />
+          )}
+
+          {page === "opinion_generator" && activeLaborCase && (
+            <HybridOpinionGeneratorView
+              activeCase={activeLaborCase}
+              wageTables={wageTables}
+              legalKb={legalKb}
+              expertName={
+                [authUser.first_name, authUser.last_name].filter(Boolean).join(" ") ||
+                "نرگس هدایت شوشتری"
+              }
+              apiRequest={apiRequest}
+              onSaveCase={handleSaveLaborCase}
+              onArchiveToExperienceKb={handleArchiveToExperienceKb}
+            />
+          )}
+
+          {page === "legal_kb" && (
+            <TemporalLegalKbView
+              legalKb={legalKb}
+              onAddLegalEntry={handleAddLegalEntry}
+            />
+          )}
+
+          {page === "experience_kb" && (
+            <ExperienceAndArchitectureView experiences={experienceKb} />
           )}
 
           {/* ================================================================

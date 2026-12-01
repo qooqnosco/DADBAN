@@ -3,6 +3,18 @@ import { createServer as createViteServer } from "vite";
 import multer from "multer";
 import crypto from "crypto";
 import path from "path";
+import { GoogleGenAI } from "@google/genai";
+import {
+  INITIAL_EXPERIENCE_KB,
+  INITIAL_LABOR_APPRAISAL_CASES,
+  INITIAL_LEGAL_KNOWLEDGE_BASE,
+  INITIAL_STATUTORY_WAGE_TABLES,
+  type AnonymizedExperienceEntry,
+  type LaborAppraisalCase,
+  type StatutoryWageYearRow,
+  type TemporalLegalEntry,
+  unmaskPiiFromExternalAi,
+} from "./src/laborAppraisalData";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -77,8 +89,8 @@ const users: UserRecord[] = [
     id: 1,
     username: "admin",
     password: "admin123",
-    first_name: "امید",
-    last_name: "دلاوران",
+    first_name: "نرگس",
+    last_name: "هدایت شوشتری",
     is_staff: true,
     is_active: true,
     role: "system_admin",
@@ -96,7 +108,7 @@ const securityAuditLogs: SecurityAuditLog[] = [
     id: "sec-log-1",
     event_type: "service_blocked",
     actor_username: "admin",
-    actor_display: "امید دلاوران (مدیر سامانه)",
+    actor_display: "نرگس هدایت شوشتری (مدیر سامانه)",
     target_label: "رضا موسوی (کد ملی 0081234567)",
     detail:
       "مسدودسازی خدمات کد ملی در پرونده قضایی 140591920004581241 (شماره بایگانی 0500841) به علت عدم ایفای تعهدات.",
@@ -730,7 +742,7 @@ const judicialDocuments: JudicialDocumentRecord[] = [
     replaces_document_number: null,
     uploaded_by: 1,
     uploaded_by_username: "admin",
-    uploaded_by_name: "امید دلاوران",
+    uploaded_by_name: "نرگس هدایت شوشتری",
     created_at: daysAgoIso(12, 9, 45),
     updated_at: daysAgoIso(12, 9, 45),
   },
@@ -753,7 +765,7 @@ const judicialVerdicts: JudicialVerdictRecord[] = [
     scan_content_type: "application/pdf",
     scan_size_bytes: 512000,
     recorded_by_username: "admin",
-    recorded_by_name: "امید دلاوران",
+    recorded_by_name: "نرگس هدایت شوشتری",
     created_at: daysAgoIso(4, 14, 20),
     updated_at: daysAgoIso(4, 14, 20),
   },
@@ -773,7 +785,7 @@ const nationalIdServiceBlocks: NationalIdServiceBlockRecord[] = [
     description: "تا زمان تعیین تکلیف پرونده قضایی 140591920004581241 خدمات مسدود است.",
     blocked_by: 1,
     blocked_by_username: "admin",
-    blocked_by_name: "امید دلاوران",
+    blocked_by_name: "نرگس هدایت شوشتری",
     blocked_at: daysAgoIso(10, 10, 15),
     unblocked_by: null,
     unblocked_by_username: null,
@@ -791,7 +803,7 @@ const judicialCaseEvents: JudicialCaseEventRecord[] = [
     title: "تشکیل پرونده قضایی 140591920004581241 (بایگانی 0500841)",
     detail: "پرونده قضایی برای رضا موسوی (کد ملی 0081234567) ایجاد شد.",
     actor_username: "admin",
-    actor_name: "امید دلاوران",
+    actor_name: "نرگس هدایت شوشتری",
     created_at: daysAgoIso(12, 9, 0),
   },
 ];
@@ -2888,6 +2900,227 @@ async function startServer() {
       res.json(
         jCase ? serializeJudicialCase(jCase, user) : { detail: "مسدودیت کد ملی لغو شد.", block }
       );
+    }
+  );
+
+  // ==========================================================================
+  // سامانه جامع هوشمند کارشناس رسمی روابط کار، تأمین اجتماعی و حوادث ناشی از کار
+  // REST Endpoints + Hybrid AI Server-Side PII-Masked Enrichment (@google/genai)
+  // ==========================================================================
+
+  let laborAppraisalCasesStore: LaborAppraisalCase[] = [...INITIAL_LABOR_APPRAISAL_CASES];
+  let statutoryWageTablesStore: StatutoryWageYearRow[] = [...INITIAL_STATUTORY_WAGE_TABLES];
+  let temporalLegalKbStore: TemporalLegalEntry[] = [...INITIAL_LEGAL_KNOWLEDGE_BASE];
+  let experienceKbStore: AnonymizedExperienceEntry[] = [...INITIAL_EXPERIENCE_KB];
+
+  app.get(
+    ["/api/v1/labor-appraisal/bootstrap", "/api/v1/labor-appraisal/bootstrap/"],
+    (req, res) => {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      res.json({
+        cases: laborAppraisalCasesStore,
+        wage_tables: statutoryWageTablesStore,
+        legal_kb: temporalLegalKbStore,
+        experience_kb: experienceKbStore,
+      });
+    }
+  );
+
+  app.post(
+    ["/api/v1/labor-appraisal/cases", "/api/v1/labor-appraisal/cases/"],
+    (req, res) => {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const body = req.body || {};
+      const now = new Date().toISOString();
+      const templateCase = laborAppraisalCasesStore[0];
+      const newCase: LaborAppraisalCase = {
+        id: "lcase-" + Date.now(),
+        case_code: String(body.case_code || "1405-LAB-" + Math.floor(10000 + Math.random() * 89999)),
+        archive_number: String(body.archive_number || "05-" + Math.floor(10000 + Math.random() * 89999)),
+        title: String(body.title || "پرونده کارشناسی مطالبات کارگری و حادثه"),
+        case_category: body.case_category || "comprehensive",
+        status: "ready_for_opinion",
+        created_at: now,
+        updated_at: now,
+        worker_name: String(body.worker_name || "کارگر شاکی"),
+        worker_national_id: String(body.worker_national_id || "0012345678"),
+        worker_father_name: String(body.worker_father_name || "—"),
+        worker_phone: String(body.worker_phone || "09120000000"),
+        worker_job_title: String(body.worker_job_title || "کارگر فنی"),
+        worker_marital_status: "married",
+        worker_children_count: 1,
+        employer_name: String(body.employer_name || "شرکت کارفرما"),
+        employer_national_or_reg_id: String(body.employer_national_or_reg_id || "10100000000"),
+        employer_workshop_code: String(body.employer_workshop_code || "0055443322"),
+        employer_address: String(body.employer_address || "تهران"),
+        referring_authority: String(
+          body.referring_authority || "هیأت حل اختلاف اداره تعاون، کار و رفاه اجتماعی"
+        ),
+        referral_number: String(body.referral_number || "1405/100"),
+        referral_date: String(body.referral_date || "۱۴۰۵/۰۹/۱۰"),
+        referral_subject: String(
+          body.referral_subject ||
+            "محاسبه مطالبات مزدی، سنوات، حق اشعه، حق بیمه ماده ۱۴۸ و بررسی حادثه ناشی از کار"
+        ),
+        claimed_start_date: String(body.claimed_start_date || "۱۴۰۲/۰۱/۰۱"),
+        claimed_end_date: String(body.claimed_end_date || "۱۴۰۴/۱۲/۲۹"),
+        termination_type: "contract_expiry",
+        worker_statements: String(
+          body.worker_statements ||
+            "مطالبه حقوق، مزایا، سنوات، اضافه‌کاری و حق بیمه بر اساس کارکرد واقعی."
+        ),
+        employer_statements: String(
+          body.employer_statements || "پرداخت حقوق بر اساس توافق قراردادی."
+        ),
+        expert_license_number:
+          "پروانه کارشناسی رسمی دادگستری شماره ۱۴۸۹۲ — رشته روابط کار و حفاظت فنی",
+        documents: templateCase ? [...templateCase.documents.slice(0, 2)] : [],
+        claim_periods: templateCase ? [...templateCase.claim_periods.slice(-2)] : [],
+      };
+      laborAppraisalCasesStore.unshift(newCase);
+      res.status(201).json(newCase);
+    }
+  );
+
+  app.put(
+    ["/api/v1/labor-appraisal/cases/:caseId", "/api/v1/labor-appraisal/cases/:caseId/"],
+    (req, res) => {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const idx = laborAppraisalCasesStore.findIndex((c) => c.id === req.params.caseId);
+      if (idx < 0) {
+        res.status(404).json({ detail: "پرونده کارشناسی یافت نشد." });
+        return;
+      }
+      const updated: LaborAppraisalCase = {
+        ...laborAppraisalCasesStore[idx],
+        ...req.body,
+        id: laborAppraisalCasesStore[idx].id,
+        updated_at: new Date().toISOString(),
+      };
+      laborAppraisalCasesStore[idx] = updated;
+      res.json(updated);
+    }
+  );
+
+  app.put(
+    ["/api/v1/labor-appraisal/wage-tables/:year", "/api/v1/labor-appraisal/wage-tables/:year/"],
+    (req, res) => {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const yearNum = Number(req.params.year);
+      const idx = statutoryWageTablesStore.findIndex((w) => w.year === yearNum);
+      if (idx >= 0) {
+        statutoryWageTablesStore[idx] = {
+          ...statutoryWageTablesStore[idx],
+          ...req.body,
+          year: yearNum,
+        };
+      } else {
+        statutoryWageTablesStore.push({ ...req.body, year: yearNum });
+        statutoryWageTablesStore.sort((a, b) => a.year - b.year);
+      }
+      res.json({ wage_tables: statutoryWageTablesStore });
+    }
+  );
+
+  app.post(
+    ["/api/v1/labor-appraisal/legal-kb", "/api/v1/labor-appraisal/legal-kb/"],
+    (req, res) => {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const entry = req.body as TemporalLegalEntry;
+      temporalLegalKbStore.unshift(entry);
+      res.status(201).json(entry);
+    }
+  );
+
+  app.post(
+    ["/api/v1/labor-appraisal/experience-kb", "/api/v1/labor-appraisal/experience-kb/"],
+    (req, res) => {
+      const user = requireAuth(req, res);
+      if (!user) return;
+      const entry = req.body as AnonymizedExperienceEntry;
+      experienceKbStore.unshift(entry);
+      res.status(201).json(entry);
+    }
+  );
+
+  // Hybrid AI Enrichment Endpoint (Server-Side @google/genai with PII Masking & Zero Numeric Mutation)
+  app.post(
+    ["/api/v1/labor-appraisal/ai-enrich", "/api/v1/labor-appraisal/ai-enrich/"],
+    async (req, res) => {
+      const user = requireAuth(req, res);
+      if (!user) return;
+
+      const maskedDraftText = String(req.body?.masked_draft_text || "").trim();
+      const replacements = Array.isArray(req.body?.replacements) ? req.body.replacements : [];
+      const mode = String(req.body?.mode || "worker_petition_brief");
+
+      if (!maskedDraftText) {
+        res.status(400).json({ detail: "متن پیش‌نویس ناشناس‌شده ارسال نشده است." });
+        return;
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(503).json({
+          detail:
+            "کلید GEMINI_API_KEY در محیط سرور تنظیم نشده است. لطفاً از پنل Settings > Secrets کلید را بررسی کنید؛ موتور استدلالگر داخلی به صورت کامل فعال است.",
+        });
+        return;
+      }
+
+      try {
+        const ai = new GoogleGenAI({
+          apiKey: process.env.GEMINI_API_KEY,
+          httpOptions: {
+            headers: {
+              "User-Agent": "aistudio-build",
+            },
+          },
+        });
+
+        const systemInstruction =
+          "شما کارشناس ارشد رسمی دادگستری در رشته روابط کار، تأمین اجتماعی و حوادث ناشی از کار در ایران هستید. " +
+          "وظیفه شما غنی‌سازی ادبیات حقوقی و قضایی متن پیش‌نویس زیر به زبان فارسی رسمی و متقن دادگستری است. " +
+          "قواعد مطلق و غیرقابل تخطی:\n" +
+          "۱. مطلقاً هیچ عدد، مبلغ ریالی، درصد تقصیر، سال، تاریخ یا فرمول محاسبه‌شده توسط موتور ریاضی را تغییر ندهید.\n" +
+          "۲. مطلقاً هیچ ماده قانونی یا رأی دیوان جعلی اضافه نکنید و فقط به مواد قانونی و آیین‌نامه‌های موجود در متن استناد کنید.\n" +
+          "۳. توکن‌های ناشناس‌ساز هویتی که داخل کروشه هستند (مانند [کارگر_شاکی]، [کارفرما_خوانده]، [شماره_پرونده]، [کد_کارگاه_بیمه]) را دقیقاً با همان املا حفظ کنید تا سرور پس از دریافت پاسخ، آنها را بازنگشت دهد.\n" +
+          "۴. تفکیک چهارگانه میان «مفروضات مستند»، «اظهارات طرفین»، «یافته‌های محاسباتی و سببیت» و «نتیجه‌گیری نهایی» را حفظ کنید.";
+
+        const prompt =
+          mode === "worker_petition_brief"
+            ? `متن پیش‌نویس لایحه دفاعیه کارگر شاکی زیر را با حفظ تمام اعداد، جداول، مواد قانونی و توکن‌های داخل کروشه، از نظر استدلال حقوقی و بلاغت قضایی غنی‌سازی و بازنویسی کن:\n\n${maskedDraftText}`
+            : `متن پیش‌نویس نظریه رسمی کارشناس دادگستری زیر را با حفظ تمام اعداد، درصدهای سببیت، مواد قانونی و توکن‌های داخل کروشه، از نظر ادبیات رسمی کارشناسی دادگستری غنی‌سازی و بازنویسی کن:\n\n${maskedDraftText}`;
+
+        const response = await ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: prompt,
+          config: {
+            systemInstruction,
+          },
+        });
+
+        const rawAiText = (response.text || "").trim();
+        if (!rawAiText) {
+          res.status(502).json({ detail: "پاسخی از مدل هوش مصنوعی دریافت نشد." });
+          return;
+        }
+
+        const unmaskedFinalText = unmaskPiiFromExternalAi(rawAiText, replacements);
+        res.json({
+          enriched_text: unmaskedFinalText,
+          masked_sent_preview: maskedDraftText,
+        });
+      } catch (err: any) {
+        const msg = err?.message || "خطا در فراخوانی سرویس هوش مصنوعی خارجی.";
+        res.status(500).json({
+          detail: `خطا در سرویس هوش مصنوعی خارجی: ${msg}`,
+        });
+      }
     }
   );
 
