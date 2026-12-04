@@ -26,7 +26,6 @@ import {
 import {
   SortableTh,
   applyTableSort,
-  compareBool,
   compareCodeOrNumber,
   compareDate,
   compareNumeric,
@@ -126,15 +125,6 @@ export const JUDICIAL_VERDICT_FINALITY_LABELS: Record<JudicialVerdictFinality, s
   supreme_appeal: "فرجام‌خواهی",
 };
 
-export type ServiceBlockScope = "all" | "loan_contract" | "guarantor" | "financial_services";
-
-export const SERVICE_BLOCK_SCOPE_LABELS: Record<ServiceBlockScope, string> = {
-  all: "همه خدمات شرکت (مسدودیت سراسری)",
-  loan_contract: "ثبت پرونده تسهیلاتی و ایجاد قرارداد جدید",
-  guarantor: "ثبت به عنوان ضامن در پرونده سایر مشتریان",
-  financial_services: "صدور رسید مالی، ضمانت‌نامه و خدمات کاتالوگ",
-};
-
 export interface JudicialHearingItem {
   id: string;
   judicial_case_id: string;
@@ -222,31 +212,6 @@ export interface JudicialVerdictItem {
   updated_at: string;
 }
 
-export interface NationalIdServiceBlockItem {
-  id: string;
-  judicial_case_id: string;
-  customer_id: string;
-  national_id: string;
-  is_active: boolean;
-  scope: ServiceBlockScope[];
-  duration_type: "indefinite" | "temporary";
-  expires_at: string | null;
-  reason: string;
-  description: string;
-  blocked_by: number;
-  blocked_by_username: string;
-  blocked_by_name: string;
-  blocked_at: string;
-  unblocked_by: number | null;
-  unblocked_by_username: string | null;
-  unblocked_by_name: string | null;
-  unblocked_at: string | null;
-  unblock_reason: string | null;
-  customer_name?: string;
-  case_number?: string;
-  scope_labels?: string[];
-}
-
 export interface JudicialCaseEventItem {
   id: string;
   judicial_case_id: string;
@@ -292,9 +257,6 @@ export interface JudicialCaseItem {
   latest_verdict: JudicialVerdictItem | null;
   has_overdue_action: boolean;
   has_near_deadline: boolean;
-  is_national_id_blocked: boolean;
-  active_service_block: NationalIdServiceBlockItem | null;
-  service_blocks_history: NationalIdServiceBlockItem[];
   hearings: JudicialHearingItem[];
   notices: JudicialNoticeItem[];
   documents: JudicialDocumentItem[];
@@ -306,7 +268,6 @@ export interface JudicialCaseItem {
     can_view: boolean;
     can_manage: boolean;
     can_delete: boolean;
-    can_block_service: boolean;
   };
 }
 
@@ -332,7 +293,6 @@ export interface JudicialDashboardPayload {
     new_notices: number;
     near_or_overdue_actions: number;
     overdue_actions: number;
-    blocked_persons_count: number;
     verdict_issued_cases: number;
   };
   monthly_performance?: JudicialMonthlyPerformanceItem[];
@@ -360,7 +320,6 @@ export interface JudicialDashboardPayload {
     is_near_deadline: boolean;
     is_within_3_days?: boolean;
   }[];
-  active_blocks: NationalIdServiceBlockItem[];
   cases: JudicialCaseItem[];
 }
 
@@ -395,15 +354,6 @@ export interface JudicialLookupPersonResult {
     application_id: string | null;
     created_date: string;
   }[];
-  service_restriction: {
-    is_blocked: boolean;
-    scopes: ServiceBlockScope[];
-    scope_labels: string[];
-    public_message: string | null;
-    confidential_reason: string | null;
-    case_number: string | null;
-    blocked_at: string | null;
-  };
 }
 
 function formatJalaliDate(iso: string | null | undefined, withTime = false): string {
@@ -913,7 +863,7 @@ export function JudicialDashboardFollowUpCard({
             )}
           </div>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            پایش خودکار جلسات دادگاه ۴۸ ساعت آینده، جلسات امروز، مهلت ابلاغیه‌ها و مسدودیت‌های کد ملی
+            پایش خودکار جلسات دادگاه ۴۸ ساعت آینده، جلسات امروز و مهلت ابلاغیه‌ها
           </p>
         </div>
 
@@ -935,8 +885,8 @@ export function JudicialDashboardFollowUpCard({
         </div>
       </div>
 
-      {/* 4 Key Metrics inside the Dashboard Card */}
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {/* 3 Key Metrics inside the Dashboard Card */}
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <button
           type="button"
           onClick={() => onOpenJudicialModule("upcoming_hearing")}
@@ -971,19 +921,6 @@ export function JudicialDashboardFollowUpCard({
           </span>
           <span className="mt-1 text-xl font-bold text-indigo-600 dark:text-indigo-400 tabular-nums">
             {kpis.near_or_overdue_actions.toLocaleString("fa-IR")}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenJudicialModule("blocked_persons")}
-          className="flex flex-col items-start rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 text-right transition hover:border-rose-400 dark:border-slate-800 dark:bg-slate-800/40"
-        >
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            کدهای ملی دارای مسدودیت خدمات
-          </span>
-          <span className="mt-1 text-xl font-bold text-rose-600 dark:text-rose-400 tabular-nums">
-            {kpis.blocked_persons_count.toLocaleString("fa-IR")}
           </span>
         </button>
       </div>
@@ -1208,15 +1145,6 @@ export interface PersonServiceHistoryPayload {
     father_name: string;
     occupation: string;
     created_at: string;
-    service_restriction?: {
-      is_blocked: boolean;
-      scopes: string[];
-      scope_labels: string[];
-      public_message: string | null;
-      confidential_reason: string | null;
-      case_number: string | null;
-      blocked_at: string | null;
-    };
   };
   summary: {
     total_receipts_count: number;
@@ -1386,11 +1314,6 @@ export function PersonServiceHistoryModal({
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
                 جزئیات و تاریخچه خدمات ارائه‌شده به شخص
               </h2>
-              {data?.customer.service_restriction?.is_blocked && (
-                <span className="rounded-md bg-rose-600 px-2.5 py-0.5 text-xs font-bold text-white">
-                  ⛔ دارای مسدودیت فعال خدمات قضایی
-                </span>
-              )}
             </div>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               فهرست کامل خدماتی که تاکنون به این شخص ارائه شده است به همراه تاریخ، کارمند مسئول،
@@ -1450,21 +1373,6 @@ export function PersonServiceHistoryModal({
                 </div>
               </div>
             </div>
-
-            {data.customer.service_restriction?.is_blocked && (
-              <div className="rounded-xl border border-rose-300 bg-rose-50/90 p-3.5 text-xs text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
-                <div className="font-bold">
-                  ⛔ محدودیت فعال خدمات برای کد ملی {data.customer.national_id}:{" "}
-                  {(data.customer.service_restriction.scope_labels || []).join("، ")}
-                </div>
-                <p className="mt-1">
-                  {data.customer.service_restriction.public_message}
-                  {data.customer.service_restriction.confidential_reason
-                    ? ` — علت ثبت‌شده در واحد قضایی (${data.customer.service_restriction.case_number}): ${data.customer.service_restriction.confidential_reason}`
-                    : ""}
-                </p>
-              </div>
-            )}
 
             {/* Financial & Service Summary KPIs */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -1941,10 +1849,6 @@ function JudicialStatusPieChartCard({
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
             نمودار دایره‌ای توزیع درصدی وضعیت پرونده‌های قضایی
           </h3>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            سهم درصدی وضعیت‌های «در حال پیگیری»، «دارای جلسه دادگاه»، «صادر شدن حکم» و «مختومه» (کلیک
-            روی هر بخش جهت فیلتر جدول)
-          </p>
         </div>
         <div className="flex items-center gap-1.5 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
           <button
@@ -2161,10 +2065,6 @@ function JudicialMonthlyPerformanceChartCard({
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">
             گزارش ماهانه عملکرد واحد قضایی (نمودار ستونی گروهی)
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            مقایسه ماه‌به‌ماه تعداد پرونده‌های مختومه، جلسات دادگاه برگزارشده و احکام صادرشده در بازه{" "}
-            {monthsRange.toLocaleString("fa-IR")} ماهه
-          </p>
         </div>
 
         <div className="flex items-center gap-1.5 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
@@ -2755,18 +2655,9 @@ function JudicialInteractiveCalendar({
       {/* Calendar Header & View Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              تقویم هوشمند جلسات دادگاه (Smart Scheduler)
-            </h3>
-            <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-              کلیک روی هر روز = جلسات آن روز · کلیک روی هر جلسه = ورود به پرونده کامل
-            </span>
-          </div>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            نمایش جلسات دادگاه در تقویم · با کلیک روی هر روز جلسات آن روز نمایش داده
-            می‌شود و با کلیک روی هر جلسه، مستقیماً وارد صفحه کامل پرونده قضایی مربوطه می‌شوید
-          </p>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            تقویم جلسات دادگاه
+          </h3>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -3427,7 +3318,6 @@ export function JudicialManagementView({
     | "subject"
     | "status"
     | "next_hearing"
-    | "is_blocked"
     | "assigned_to_name"
     | "priority"
   >();
@@ -3442,10 +3332,10 @@ export function JudicialManagementView({
     | "subject"
   >();
 
-  // Selected Case Detail Workspace (6-Tab View)
+  // Selected Case Detail Workspace (5-Tab View)
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(initialSelectedCaseId);
   const [activeTab, setActiveTab] = useState<
-    "summary" | "hearings" | "notices" | "documents" | "verdicts" | "service_block"
+    "summary" | "hearings" | "notices" | "documents" | "verdicts"
   >((initialActiveTab as any) || "summary");
 
   // Create New Judicial Case Modal & Smart Lookup
@@ -3538,17 +3428,6 @@ export function JudicialManagementView({
     next_case_status: "verdict_issued" as JudicialCaseStatus,
   });
   const [verdictScanFile, setVerdictScanFile] = useState<File | null>(null);
-
-  // Tab 6: Service Block / Unblock Form
-  const [blockForm, setBlockForm] = useState({
-    reason: "",
-    description: "",
-    scopes: ["all", "loan_contract", "guarantor", "financial_services"] as ServiceBlockScope[],
-    duration_type: "indefinite" as "indefinite" | "temporary",
-    expires_at: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
-    confirmedIdentity: false,
-  });
-  const [unblockReasonText, setUnblockReasonText] = useState("");
   const [serviceHistoryCustomerId, setServiceHistoryCustomerId] = useState<string | null>(null);
 
   function normalizeFaEnDigits(input: string): string {
@@ -3611,10 +3490,6 @@ export function JudicialManagementView({
     if (jc.has_overdue_action) {
       score += 42;
       reason = "دارای ابلاغیه یا اقدام قانونی عقب‌افتاده";
-    }
-    if (jc.is_national_id_blocked) {
-      score += 24;
-      if (!jc.has_overdue_action) reason = "مسدودیت فعال خدمات کد ملی";
     }
     if (jc.next_hearing?.hearing_at) {
       const diffHours =
@@ -3745,7 +3620,6 @@ export function JudicialManagementView({
         subject: (a, b) => comparePersianText(a.subject, b.subject),
         status: (a, b) => comparePersianText(a.status_label || a.status, b.status_label || b.status),
         next_hearing: (a, b) => compareDate(a.next_hearing?.hearing_at, b.next_hearing?.hearing_at),
-        is_blocked: (a, b) => compareBool(a.is_national_id_blocked, b.is_national_id_blocked),
         assigned_to_name: (a, b) => comparePersianText(a.assigned_to_name, b.assigned_to_name),
         priority: (a, b) => {
           const pa = computeJudicialCasePriority(a);
@@ -3811,7 +3685,6 @@ export function JudicialManagementView({
         "موضوع دعوا",
         "وضعیت پرونده",
         "جلسه بعدی دادگاه",
-        "وضعیت مسدودیت خدمات",
         "مسئول پیگیری",
       ],
       rows: sortedAndFilteredCases.map((jc) => {
@@ -3834,7 +3707,6 @@ export function JudicialManagementView({
           jc.next_hearing
             ? `${formatJalaliDate(jc.next_hearing.hearing_at)} ساعت ${jc.next_hearing.hearing_time}`
             : "بدون جلسه آتی",
-          jc.is_national_id_blocked ? "کد ملی مسدود" : "آزاد",
           jc.assigned_to_name || "—",
         ];
       }),
@@ -4299,67 +4171,6 @@ export function JudicialManagementView({
     notifySuccess("دادنامه و حکم دادگاه با موفقیت ثبت و وضعیت پرونده به‌روزرسانی شد.");
   }
 
-  async function handleBlockNationalId(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedCase) return;
-    if (!blockForm.confirmedIdentity) {
-      setErrorMsg("لطفاً صحت کد ملی و هویت شخص را پیش از اعمال مسدودیت تأیید کنید.");
-      return;
-    }
-    if (!blockForm.reason.trim()) {
-      setErrorMsg("وارد کردن علت و توضیح مسدودسازی کد ملی الزامی است.");
-      return;
-    }
-    const res = await fetch(`/api/v1/judicial/cases/${selectedCase.id}/service-blocks/`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        reason: blockForm.reason.trim(),
-        description: blockForm.description.trim(),
-        scope: blockForm.scopes,
-        duration_type: blockForm.duration_type,
-        expires_at: blockForm.duration_type === "temporary" ? blockForm.expires_at : null,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setErrorMsg(data.detail || "خطا در مسدودسازی کد ملی");
-      return;
-    }
-    setBlockForm((prev) => ({
-      ...prev,
-      reason: "",
-      description: "",
-      confirmedIdentity: false,
-    }));
-    await fetchJudicialData();
-    onRefreshDashboard();
-    notifySuccess(
-      `کد ملی «${selectedCase.customer_national_id}» (${selectedCase.customer_name}) در سطح مرکزی سامانه مسدود شد.`
-    );
-  }
-
-  async function handleUnblockNationalId(blockId: string) {
-    if (!unblockReasonText.trim()) {
-      setErrorMsg("ثبت علت و توضیحات لغو مسدودیت الزامی است.");
-      return;
-    }
-    const res = await fetch(`/api/v1/judicial/service-blocks/${blockId}/unblock/`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unblock_reason: unblockReasonText.trim() }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setErrorMsg(data.detail || "خطا در رفع مسدودیت کد ملی");
-      return;
-    }
-    setUnblockReasonText("");
-    await fetchJudicialData();
-    onRefreshDashboard();
-    notifySuccess("مسدودیت خدمات کد ملی لغو شد و در گزارش ممیزی ثبت گردید.");
-  }
-
   const kpis = dashboardData?.kpis || {
     total_cases: 0,
     active_cases: 0,
@@ -4371,7 +4182,6 @@ export function JudicialManagementView({
     new_notices: 0,
     near_or_overdue_actions: 0,
     overdue_actions: 0,
-    blocked_persons_count: 0,
     verdict_issued_cases: 0,
   };
 
@@ -4394,12 +4204,8 @@ export function JudicialManagementView({
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            مدیریت پرونده‌های قضایی و محدودیت خدمات کد ملی
+            مدیریت پرونده‌های قضایی
           </h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            متصل به بانک اطلاعاتی اشخاص، مشتریان و قراردادهای تسهیلاتی · پایش خودکار جلسات دادگاه،
-            ابلاغیه‌ها، مستندات، آرای قضایی و مسدودیت سراسری خدمات
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {selectedCase && (
@@ -4436,8 +4242,8 @@ export function JudicialManagementView({
         </div>
       )}
 
-      {/* Section 11: 8 Management KPIs */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+      {/* 7 Management KPIs */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
         {[
           { key: "all", label: "کل پرونده‌های قضایی", value: kpis.total_cases, color: "text-slate-900 dark:text-white" },
           { key: "active", label: "پرونده‌های فعال", value: kpis.active_cases, color: "text-blue-600 dark:text-blue-400" },
@@ -4445,7 +4251,6 @@ export function JudicialManagementView({
           { key: "upcoming_hearing", label: "جلسات پیش‌رو", value: kpis.upcoming_hearings, color: "text-amber-600 dark:text-amber-400" },
           { key: "overdue_actions", label: "ابلاغیه‌های جدید/باز", value: kpis.new_notices, color: "text-purple-600 dark:text-purple-400" },
           { key: "overdue_actions", label: "اقدامات دارای مهلت نزدیک", value: kpis.near_or_overdue_actions, color: "text-orange-600 dark:text-orange-400" },
-          { key: "blocked_persons", label: "اشخاص دارای مسدودیت", value: kpis.blocked_persons_count, color: "text-rose-600 dark:text-rose-400" },
           { key: "has_verdict", label: "دارای حکم صادرشده", value: kpis.verdict_issued_cases, color: "text-indigo-600 dark:text-indigo-400" },
         ].map((stat, idx) => (
           <button
@@ -4492,11 +4297,6 @@ export function JudicialManagementView({
                   >
                     {selectedCase.status_label}
                   </span>
-                  {selectedCase.is_national_id_blocked && (
-                    <span className="rounded-md bg-rose-600 px-2.5 py-0.5 text-xs font-bold text-white">
-                      کد ملی مسدودشده در سامانه
-                    </span>
-                  )}
                 </div>
                 <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
                   {selectedCase.subject}
@@ -4515,19 +4315,6 @@ export function JudicialManagementView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("service_block")}
-                  className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                    selectedCase.is_national_id_blocked
-                      ? "border border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
-                      : "bg-rose-600 text-white hover:bg-rose-700"
-                  }`}
-                >
-                  {selectedCase.is_national_id_blocked
-                    ? "مدیریت / رفع مسدودیت کد ملی"
-                    : "مسدودسازی خدمات کد ملی"}
-                </button>
                 {selectedCase.permissions.can_delete && (
                   <button
                     type="button"
@@ -4589,12 +4376,6 @@ export function JudicialManagementView({
                 {
                   key: "verdicts",
                   label: `۵. ثبت حکم و رأی نهایی (${selectedCase.verdicts.length.toLocaleString("fa-IR")})`,
-                },
-                {
-                  key: "service_block",
-                  label: `۶. مسدودیت خدمات کد ملی ${
-                    selectedCase.is_national_id_blocked ? "(فعال)" : ""
-                  }`,
                 },
               ].map((t) => (
                 <button
@@ -5716,278 +5497,6 @@ export function JudicialManagementView({
                 </div>
               </div>
             )}
-
-            {/* TAB 6: Central National ID Service Blocking & Unblocking */}
-            {activeTab === "service_block" && (
-              <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-2">
-                {/* Identity Confirmation & Block / Unblock Action Card */}
-                <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/50 p-5 dark:border-slate-800 dark:bg-slate-800/40">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    کنترل مرکزی مسدودیت خدمات کد ملی در کل شرکت
-                  </h3>
-
-                  {/* Identity Verification Box Before Confirming Block */}
-                  <div className="rounded-lg border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-700 dark:bg-slate-900">
-                    <div className="mb-1.5 text-[11px] font-bold text-slate-500">
-                      مشخصات هویتی صاحب کد ملی متصل به این پرونده قضایی:
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <span className="text-slate-500">نام و نام خانوادگی / شخص: </span>
-                        <strong className="text-slate-900 dark:text-white">
-                          {selectedCase.customer_name}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">کد ملی / شناسه ملی: </span>
-                        <strong className="font-mono text-sm text-rose-600 dark:text-rose-400 tabular-nums">
-                          {selectedCase.customer_national_id}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">شماره موبایل: </span>
-                        <span className="font-mono tabular-nums">{selectedCase.customer_phone}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">شماره قرارداد مرتبط: </span>
-                        <span className="font-mono tabular-nums">
-                          {selectedCase.application_number || "—"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {selectedCase.active_service_block ? (
-                    <div className="space-y-3 rounded-xl border border-rose-300 bg-rose-50/80 p-4 text-xs dark:border-rose-800 dark:bg-rose-950/40">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-rose-800 dark:text-rose-200">
-                          مسدودیت فعال روی کد ملی {selectedCase.customer_national_id}
-                        </span>
-                        <span className="rounded bg-rose-600 px-2 py-0.5 text-[11px] font-bold text-white">
-                          {selectedCase.active_service_block.duration_type === "indefinite"
-                            ? "تا اطلاع ثانوی"
-                            : `موقت تا ${formatJalaliDate(
-                                selectedCase.active_service_block.expires_at
-                              )}`}
-                        </span>
-                      </div>
-                      <p className="text-slate-800 dark:text-slate-200">
-                        <strong>علت مسدودسازی:</strong> {selectedCase.active_service_block.reason}
-                      </p>
-                      {selectedCase.active_service_block.description && (
-                        <p className="text-slate-600 dark:text-slate-300">
-                          {selectedCase.active_service_block.description}
-                        </p>
-                      )}
-                      <div className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
-                        ثبت‌شده توسط: {selectedCase.active_service_block.blocked_by_name} در تاریخ{" "}
-                        {formatJalaliDate(selectedCase.active_service_block.blocked_at, true)}
-                      </div>
-
-                      {selectedCase.permissions.can_block_service && (
-                        <div className="mt-3 space-y-2 border-t border-rose-200 pt-3 dark:border-rose-800">
-                          <label className="block font-semibold text-slate-800 dark:text-slate-200">
-                            علت و توضیحات لغو مسدودیت خدمات (الزامی جهت رفع محدودیت):
-                          </label>
-                          <textarea
-                            rows={2}
-                            value={unblockReasonText}
-                            onChange={(e) => setUnblockReasonText(e.target.value)}
-                            placeholder="مثال: تسویه کامل بدهی اجرایی و صدور گواهی مختومه شدن پرونده..."
-                            className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUnblockNationalId(selectedCase.active_service_block!.id)
-                            }
-                            className="w-full rounded-lg bg-emerald-600 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-                          >
-                            لغو مسدودیت کد ملی و فعال‌سازی مجدد خدمات
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <form onSubmit={handleBlockNationalId} className="space-y-3.5 text-xs">
-                      <div>
-                        <label className="mb-1.5 block font-semibold text-slate-800 dark:text-slate-200">
-                          دامنه خدمات مشمول مسدودیت:
-                        </label>
-                        <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-                          {(
-                            Object.entries(SERVICE_BLOCK_SCOPE_LABELS) as [
-                              ServiceBlockScope,
-                              string
-                            ][]
-                          ).map(([scopeKey, scopeLbl]) => (
-                            <label key={scopeKey} className="flex items-center gap-2">
-                              <input
-                                type="checkbox"
-                                checked={blockForm.scopes.includes(scopeKey)}
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  setBlockForm((p) => ({
-                                    ...p,
-                                    scopes: checked
-                                      ? Array.from(new Set([...p.scopes, scopeKey]))
-                                      : p.scopes.filter((s) => s !== scopeKey),
-                                  }));
-                                }}
-                              />
-                              <span>{scopeLbl}</span>
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <label className="mb-1 block font-medium">مدت زمان مسدودیت</label>
-                          <select
-                            value={blockForm.duration_type}
-                            onChange={(e) =>
-                              setBlockForm((p) => ({
-                                ...p,
-                                duration_type: e.target.value as "indefinite" | "temporary",
-                              }))
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-                          >
-                            <option value="indefinite">تا اطلاع ثانوی (دائمی تا رفع دستی)</option>
-                            <option value="temporary">موقت تا تاریخ مشخص</option>
-                          </select>
-                        </div>
-                        {blockForm.duration_type === "temporary" && (
-                          <div>
-                            <label className="mb-1 block font-medium">تاریخ پایان مسدودیت</label>
-                            <DatePicker
-                              calendar={persian}
-                              locale={persian_fa}
-                              value={new Date(blockForm.expires_at)}
-                              onChange={(val: any) => {
-                                if (val && typeof val.toDate === "function") {
-                                  setBlockForm((p) => ({
-                                    ...p,
-                                    expires_at: val.toDate().toISOString(),
-                                  }));
-                                }
-                              }}
-                              inputClass="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-                            />
-                          </div>
-                        )}
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block font-semibold">
-                          علت مسدودسازی خدمات (الزامی):
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={blockForm.reason}
-                          onChange={(e) =>
-                            setBlockForm((p) => ({ ...p, reason: e.target.value }))
-                          }
-                          placeholder="مثال: نکول اقساط تسهیلات و جریان داشتن دعوای مطالبه وجه"
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block font-medium">توضیحات تکمیلی مسدودسازی:</label>
-                        <textarea
-                          rows={2}
-                          value={blockForm.description}
-                          onChange={(e) =>
-                            setBlockForm((p) => ({ ...p, description: e.target.value }))
-                          }
-                          className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900"
-                        />
-                      </div>
-
-                      <label className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50/60 p-2.5 font-medium text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
-                        <input
-                          type="checkbox"
-                          checked={blockForm.confirmedIdentity}
-                          onChange={(e) =>
-                            setBlockForm((p) => ({ ...p, confirmedIdentity: e.target.checked }))
-                          }
-                        />
-                        <span>
-                          کد ملی «{selectedCase.customer_national_id}» و هویت «
-                          {selectedCase.customer_name}» را بررسی کرده و مسدودسازی خدمات را تأیید
-                          می‌کنم.
-                        </span>
-                      </label>
-
-                      <button
-                        type="submit"
-                        className="w-full rounded-lg bg-rose-600 py-2.5 text-xs font-bold text-white hover:bg-rose-700"
-                      >
-                        تأیید و اعمال مسدودسازی خدمات برای این کد ملی
-                      </button>
-                    </form>
-                  )}
-                </div>
-
-                {/* Full Audit History of Service Blocks on this National ID */}
-                <div className="space-y-3">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    سوابق مسدودسازی و رفع مسدودیت کد ملی ({selectedCase.customer_national_id})
-                  </h3>
-                  {selectedCase.service_blocks_history.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
-                      سابقه‌ای از مسدودیت خدمات برای این کد ملی ثبت نشده است.
-                    </div>
-                  ) : (
-                    selectedCase.service_blocks_history.map((blk) => (
-                      <div
-                        key={blk.id}
-                        className="rounded-xl border border-slate-200 bg-white p-4 text-xs dark:border-slate-800 dark:bg-slate-900"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`rounded px-2 py-0.5 font-bold ${
-                              blk.is_active
-                                ? "bg-rose-600 text-white"
-                                : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                            }`}
-                          >
-                            {blk.is_active ? "مسدودیت فعال" : "رفع مسدودیت شده (غیرفعال)"}
-                          </span>
-                          <span className="text-slate-500 tabular-nums">
-                            ثبت: {formatJalaliDate(blk.blocked_at, true)}
-                          </span>
-                        </div>
-                        <p className="mt-2 font-semibold text-slate-900 dark:text-white">
-                          علت مسدودسازی: {blk.reason}
-                        </p>
-                        <div className="mt-1 text-slate-600 dark:text-slate-400">
-                          دامنه محدودیت:{" "}
-                          {blk.scope.map((s) => SERVICE_BLOCK_SCOPE_LABELS[s] || s).join("، ")}
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-500">
-                          مسدودکننده: {blk.blocked_by_name} ({blk.blocked_by_username})
-                        </div>
-                        {blk.unblocked_at && (
-                          <div className="mt-2 rounded bg-emerald-50 p-2 text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
-                            <div>
-                              <strong>رفع مسدودیت توسط:</strong> {blk.unblocked_by_name} در تاریخ{" "}
-                              {formatJalaliDate(blk.unblocked_at, true)}
-                            </div>
-                            <div>
-                              <strong>علت رفع مسدودیت:</strong> {blk.unblock_reason}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
           </div>
         </div>
       ) : (
@@ -6041,7 +5550,6 @@ export function JudicialManagementView({
                   { key: "upcoming_hearing", label: "دارای جلسه آتی" },
                   { key: "overdue_actions", label: "دارای اقدامات عقب‌افتاده / مهلت نزدیک" },
                   { key: "has_verdict", label: "دارای حکم صادرشده" },
-                  { key: "blocked_persons", label: "اشخاص مسدودشده" },
                   { key: "calendar", label: "تقویم قضایی جلسات" },
                 ].map((tab) => (
                   <button
@@ -6655,7 +6163,6 @@ export function JudicialManagementView({
                       <SortableTh label="موضوع دعوا" sortKey="subject" initialDirection="asc" sortState={casesSort.sortState} onToggle={casesSort.toggleSort} />
                       <SortableTh label="وضعیت پرونده" sortKey="status" initialDirection="asc" sortState={casesSort.sortState} onToggle={casesSort.toggleSort} />
                       <SortableTh label="جلسه بعدی / هشدارها" sortKey="next_hearing" initialDirection="desc" sortState={casesSort.sortState} onToggle={casesSort.toggleSort} />
-                      <SortableTh label="مسدودیت خدمات" sortKey="is_blocked" initialDirection="desc" sortState={casesSort.sortState} onToggle={casesSort.toggleSort} />
                       <SortableTh label="مسئول پیگیری" sortKey="assigned_to_name" initialDirection="asc" sortState={casesSort.sortState} onToggle={casesSort.toggleSort} />
                       <th className="py-3 px-3">عملیات</th>
                     </tr>
@@ -6738,15 +6245,6 @@ export function JudicialManagementView({
                             <div className="mt-0.5 text-[11px] font-bold text-red-600">
                               دارای اقدام عقب‌افتاده!
                             </div>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-3">
-                          {jc.is_national_id_blocked ? (
-                            <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
-                              کد ملی مسدود
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">آزاد</span>
                           )}
                         </td>
                         <td className="py-3.5 px-3 text-slate-700 dark:text-slate-300">

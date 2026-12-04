@@ -1,6 +1,6 @@
 {
   "name": "سامانه کارشناسی هوشمند",
-  "description": "سامانه کارشناسی هوشمند — مدیریت پرونده‌های قضایی، گزارش‌های تحلیلی، امور مالی و پنل پیامک",
+  "description": "سامانه کارشناسی هوشمند — مدیریت پرونده‌های قضایی، گزارش‌های تحلیلی و امور مالی",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

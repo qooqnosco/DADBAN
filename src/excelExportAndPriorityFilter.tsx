@@ -65,9 +65,9 @@ export function getStoredBrandingForExports(): { name: string; subtitle: string;
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
-        name: String(parsed?.name || "سامانه جامع خدمات و تسهیلات بانکی امید"),
+        name: String(parsed?.name || "سامانه هوشمند کارشناس رسمی روابط کار و کارگری دادگستری"),
         subtitle: String(
-          parsed?.subtitle || "اداره کل اعتبارات و تسهیلات خرد · واحد ارزیابی اسناد و مدارک"
+          parsed?.subtitle || "کارشناسی رسمی روابط کار، تأمین اجتماعی، حق اشعه و حوادث ناشی از کار"
         ),
         logo: String(parsed?.logo || ""),
       };
@@ -76,8 +76,8 @@ export function getStoredBrandingForExports(): { name: string; subtitle: string;
     // ignore storage errors
   }
   return {
-    name: "سامانه جامع خدمات و تسهیلات بانکی امید",
-    subtitle: "اداره کل اعتبارات و تسهیلات خرد · واحد ارزیابی اسناد و مدارک",
+    name: "سامانه هوشمند کارشناس رسمی روابط کار و کارگری دادگستری",
+    subtitle: "کارشناسی رسمی روابط کار، تأمین اجتماعی، حق اشعه و حوادث ناشی از کار",
     logo: "",
   };
 }
@@ -210,10 +210,11 @@ export function exportStyledExcelXlsx(options: StyledExcelExportOptions): void {
     minute: "2-digit",
   }).format(new Date());
 
-  const fullBannerTitle = `${branding.name}  —  ${title}`;
-  const effectiveSubtitle =
+  const fullBannerTitle = toPersianDigitsLocal(`${branding.name}  —  ${title}`);
+  const effectiveSubtitle = toPersianDigitsLocal(
     (subtitle ? `${subtitle}  |  ` : "") +
-    `تعداد رکورد: ${rows.length.toLocaleString("fa-IR")}  |  زمان استخراج: ${nowStr}`;
+      `تعداد رکورد: ${rows.length.toLocaleString("fa-IR")}  |  زمان استخراج: ${nowStr}`
+  );
 
   // Calculate optimal column widths based on header & cell content lengths
   const colWidths = headers.map((h, cIdx) => {
@@ -266,7 +267,7 @@ export function exportStyledExcelXlsx(options: StyledExcelExportOptions): void {
   const row3Cells = headers
     .map((h, cIdx) => {
       const ref = `${toExcelColName(cIdx)}3`;
-      return `<c r="${ref}" t="inlineStr" s="3"><is><t>${escapeXml(String(h || ""))}</t></is></c>`;
+      return `<c r="${ref}" t="inlineStr" s="3"><is><t>${escapeXml(toPersianDigitsLocal(String(h || "")))}</t></is></c>`;
     })
     .join("");
   xmlRows.push(`<row r="3" ht="29" customHeight="1">${row3Cells}</row>`);
@@ -284,14 +285,17 @@ export function exportStyledExcelXlsx(options: StyledExcelExportOptions): void {
 
       if (typeof rawVal === "number" && Number.isFinite(rawVal)) {
         const numStyle = isOdd ? 7 : 6;
-        cellsXml.push(`<c r="${ref}" s="${numStyle}"><v>${rawVal}</v></c>`);
+        const faFormatted = rawVal >= 1000 && rawVal <= 1500
+          ? toPersianDigitsLocal(String(rawVal))
+          : toPersianDigitsLocal(rawVal.toLocaleString("fa-IR"));
+        cellsXml.push(`<c r="${ref}" t="inlineStr" s="${numStyle}"><is><t>${escapeXml(faFormatted)}</t></is></c>`);
         continue;
       }
 
       const strVal =
         rawVal === null || rawVal === undefined || rawVal === ""
           ? "—"
-          : String(rawVal);
+          : toPersianDigitsLocal(String(rawVal));
 
       // Detect semantic priority cells for color-coded formatting
       let cellStyle = isOdd ? 5 : 4;
